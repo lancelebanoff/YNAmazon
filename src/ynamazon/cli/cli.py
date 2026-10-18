@@ -126,7 +126,10 @@ def print_amazon_transactions(
             f"${transaction.order_total:.2f}",
             transaction.order_number,
             str(transaction.order_link),
-            " | ".join(item.title for item in transaction.items),
+            " | ".join(
+                (item.title or "").encode("ascii", "replace").decode("ascii")
+                for item in transaction.items
+            ),
         )
 
     console.print(table)

@@ -3,14 +3,7 @@
 from loguru import logger
 import re
 from typing import Optional
-from openai import OpenAI
-from openai import AuthenticationError, RateLimitError, APIError
 from ynamazon.settings import settings
-from ynamazon.prompts import (
-    AMAZON_SUMMARY_SYSTEM_PROMPT,
-    AMAZON_SUMMARY_PLAIN_PROMPT,
-    AMAZON_SUMMARY_MARKDOWN_PROMPT
-)
 from .exceptions import MissingOpenAIAPIKey, InvalidOpenAIAPIKey, OpenAIEmptyResponseError
 
 # Constants
@@ -42,6 +35,19 @@ def generate_ai_summary(
         OpenAIEmptyResponseError: If OpenAI returns an empty or invalid response
         Exception: For other OpenAI API errors
     """
+    try:
+        from openai import APIError, AuthenticationError, OpenAI, RateLimitError
+    except ImportError as e:
+        raise MissingOpenAIAPIKey(
+            "OpenAI package not installed. Run: uv sync --extra ai"
+        ) from e
+
+    from ynamazon.prompts import (
+        AMAZON_SUMMARY_MARKDOWN_PROMPT,
+        AMAZON_SUMMARY_PLAIN_PROMPT,
+        AMAZON_SUMMARY_SYSTEM_PROMPT,
+    )
+
     # Check if OpenAI key is available
     if settings.openai_api_key is None or not settings.openai_api_key.get_secret_value():
         raise MissingOpenAIAPIKey("OpenAI API key not found")

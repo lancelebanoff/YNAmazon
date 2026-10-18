@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Union  # ,  Self  # not available python <3.11
 
+from amazonorders.conf import AmazonOrdersConfig
 from amazonorders.entity.order import Order
 from amazonorders.entity.transaction import Transaction
 from amazonorders.orders import AmazonOrders
@@ -18,6 +19,13 @@ from rich.table import Table
 
 from .settings import settings
 from .types_pydantic import AmazonItemType
+
+# Playwright forms handle Amazon's JS/ACIC login challenges that plain HTTP cannot.
+_BROWSER_AUTH_FORMS = [
+    "amazonorders.contrib.browser.playwright.PlaywrightAcicForm",
+    "amazonorders.contrib.browser.playwright.PlaywrightJSAuthForm",
+    "amazonorders.contrib.browser.playwright.PlaywrightManualWafForm",
+]
 
 
 class AmazonTransactionWithOrderInfo(BaseModel):
@@ -70,10 +78,14 @@ class AmazonConfig(BaseModel):
     def amazon_session(self) -> AmazonSession:
         """Creates an Amazon session."""
         logger.debug(f"Creating Amazon session for with debug={self.debug}")
+        config = AmazonOrdersConfig(
+            data={"auth_forms_classes": _BROWSER_AUTH_FORMS},
+        )
         return AmazonSession(
             username=self.username,
             password=self.password.get_secret_value(),
             debug=self.debug,
+            config=config,
         )
 
 
@@ -252,24 +264,52 @@ def _truncate_title(title: str, max_length: int = 20) -> str:
     return title
 
 
+# YNAB settlement dates often lag Amazon by a day or two.
+DEFAULT_DATE_MATCH_TOLERANCE_DAYS = 2
+
+
 def locate_amazon_transaction_by_amount(
-    amazon_trans: list[AmazonTransactionWithOrderInfo], amount: Union[float, Decimal]
+    amazon_trans: list[AmazonTransactionWithOrderInfo],
+    amount: Union[float, Decimal],
+    *,
+    transaction_date: date | None = None,
+    max_date_diff_days: int = DEFAULT_DATE_MATCH_TOLERANCE_DAYS,
 ) -> Union[int, None]:
     """Given an amount, locate a matching Amazon transaction.
 
+    When ``transaction_date`` is provided, prefers the amount match whose
+    ``completed_date`` is closest to that date (within ``max_date_diff_days``).
+    If none are within the window, falls back to the first amount match.
+
     Args:
-        amazon_trans (list[TransactionWithOrderInfo]): A list of Amazon transactions
-        amount (int): An amount to match
+        amazon_trans: A list of Amazon transactions
+        amount: An amount to match (YNAB sign convention; inverted vs Amazon)
+        transaction_date: Optional YNAB transaction date for near-date matching
+        max_date_diff_days: Max allowed date difference when preferring near matches
 
     Returns:
-        int | None: Index of matched transaction in `amazon_trans` or None if no match
+        Index of matched transaction in `amazon_trans` or None if no match
     """
     amount = Decimal(amount)
-    for idx, a_tran in enumerate(amazon_trans):
-        if a_tran.transaction_total == -amount:
-            return idx
+    amount_matches = [
+        (idx, a_tran)
+        for idx, a_tran in enumerate(amazon_trans)
+        if a_tran.transaction_total == -amount
+    ]
+    if not amount_matches:
+        return None
 
-    return None
+    if transaction_date is not None:
+        near_matches = [
+            (idx, a_tran, abs((a_tran.completed_date - transaction_date).days))
+            for idx, a_tran in amount_matches
+            if abs((a_tran.completed_date - transaction_date).days) <= max_date_diff_days
+        ]
+        if near_matches:
+            near_matches.sort(key=lambda match: match[2])
+            return near_matches[0][0]
+
+    return amount_matches[0][0]
 
 
 # if __name__ == "__main__":

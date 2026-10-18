@@ -6,6 +6,7 @@ from rich.console import Console
 from rich.prompt import Confirm
 
 from ynamazon.amazon_transactions import (
+    DEFAULT_DATE_MATCH_TOLERANCE_DAYS,
     AmazonConfig,
     AmazonTransactionRetriever,
     locate_amazon_transaction_by_amount,
@@ -82,9 +83,11 @@ def process_transactions(  # noqa: C901
         # because YNAB uses "milliunits" for amounts, we need to convert to dollars
         logger.debug(f"YNAB transaction amount [dollars]: {ynab_tran.amount_decimal}")
         amazon_tran_index = locate_amazon_transaction_by_amount(
-            amazon_trans=amazon_trans, amount=ynab_tran.amount_decimal
+            amazon_trans=amazon_trans,
+            amount=ynab_tran.amount_decimal,
+            transaction_date=ynab_tran.var_date,
         )
-        if not amazon_tran_index:
+        if amazon_tran_index is None:
             console.print("[bold yellow]**** Could not find a matching Amazon Transaction![/]")
             continue
 
@@ -94,7 +97,10 @@ def process_transactions(  # noqa: C901
         )
 
         memo = MultiLineText()
-        if amazon_tran.transaction_total != amazon_tran.order_total:
+        is_refund = amazon_tran.transaction_total < 0
+        if is_refund:
+            memo.append("-Refund-")
+        if abs(amazon_tran.transaction_total) != abs(amazon_tran.order_total):
             memo.append(
                 f"-This transaction doesn't represent the entire order. The order total is ${amazon_tran.order_total:.2f}-"
             )
@@ -104,7 +110,7 @@ def process_transactions(  # noqa: C901
                 memo.append(f"{i}. {markdown_formatted_title(item.title, item.link)}")
         elif len(amazon_tran.items) == 1:
             item = amazon_tran.items[0]
-            memo.append(f"- {markdown_formatted_title(item.title, item.link)}")
+            memo.append(markdown_formatted_title(item.title, item.link))
 
         memo.append(
             markdown_formatted_link(f"\nOrder #{amazon_tran.order_number}", amazon_tran.order_link)
@@ -120,9 +126,11 @@ def process_transactions(  # noqa: C901
         console.print("[bold u green]Processed Memo:[/]")
         console.print(memo)
 
-        if amazon_tran.completed_date != ynab_tran.var_date:
+        date_diff_days = abs((amazon_tran.completed_date - ynab_tran.var_date).days)
+        if date_diff_days > DEFAULT_DATE_MATCH_TOLERANCE_DAYS:
             console.print(
-                f"[yellow]**** The dates don't match! YNAB: {ynab_tran.var_date} Amazon: {amazon_tran.completed_date}[/]"
+                f"[yellow]**** The dates don't match! YNAB: {ynab_tran.var_date} Amazon: {amazon_tran.completed_date} "
+                f"(off by {date_diff_days} days)[/]"
             )
             continue_match = Confirm.ask(
                 "[bold red]Continue matching this transaction anyway?[/]",
@@ -131,27 +139,21 @@ def process_transactions(  # noqa: C901
             if not continue_match:
                 console.print("[yellow]Skipping this transaction...[/]")
                 continue
-            else:
-                _ = amazon_trans.pop(amazon_tran_index)
-                console.log("Removing matched transaction from search")
+        elif date_diff_days:
+            console.print(
+                f"[cyan]Dates differ by {date_diff_days} day(s) "
+                f"(YNAB: {ynab_tran.var_date}, Amazon: {amazon_tran.completed_date}); treating as a match.[/]"
+            )
 
-        update_transaction = Confirm.ask(
-            "[bold cyan]Update YNAB transaction memo?[/]", console=console
-        )
-        if not update_transaction:
-            console.print("[yellow]Skipping YNAB transaction update...[/]\n\n")
-            console.print("[cyan i]Memo Preview[/]:")
-            console.print(str(memo))
-            continue
+        _ = amazon_trans.pop(amazon_tran_index)
 
         console.print("[green]Updating YNAB transaction memo...[/]")
-
         update_ynab_transaction(
             transaction=ynab_tran,
             memo=memo,
             payee_id=amazon_with_memo_payee.id,
         )
-        console.print("\n\n")
+        console.print("[bold green]YNAB transaction updated.[/]\n\n")
 
 
 if __name__ == "__main__":

@@ -165,8 +165,6 @@ def get_ynab_transactions(
         amazon_needs_memo_payee, configuration=configuration, budget_id=budget_id
     )
 
-    ynab_transactions.filter(lambda t: not t.approved)
-
     return ynab_transactions, amazon_with_memo_payee
 
 
