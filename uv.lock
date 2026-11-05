@@ -8,7 +8,7 @@ resolution-markers = [
 
 [[package]]
 name = "amazon-orders"
-version = "4.6.1"
+version = "5.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
@@ -20,9 +20,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6b/96/ec0c3d6cdc2d5febc22e69cce1fd09d3f1d7f45db0f4fe9e112078d4fb10/amazon_orders-4.6.1.tar.gz", hash = "sha256:834c52abb9022efbc98384fb35ccd26914ea7f27206b2c3cbae62b6291dc11ca", size = 70370, upload-time = "2026-10-03T21:09:18.39Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d5/5b/c185756b0750d61e0090e4a2539ec146b3951e07057bc02201839dfbd489/amazon_orders-5.2.1.tar.gz", hash = "sha256:78ccb63498a56df8e5c42d630a9d34d2228ab9d3186fb6cfdae8e8f061edfe3b", size = 112635, upload-time = "2026-10-31T17:22:40.175Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7a/73/5635a6b7fd0151820f777594826f53b8def2fdf25b7fdc0b2dad48420da2/amazon_orders-4.6.1-py3-none-any.whl", hash = "sha256:90c7c2e282ae8dead7039a31bc88581cac23a68162d577659f21bf7783e1e3b4", size = 71971, upload-time = "2026-10-03T21:09:16.94Z" },
+    { url = "https://files.pythonhosted.org/packages/be/7a/6a19a8c2f01fe1c24b5facea084442077c39ea9431eab7c7abb6e665ecc9/amazon_orders-5.2.1-py3-none-any.whl", hash = "sha256:b4808d3f4245f3ab98dc7567419bc125bd9f49c014f6eab34030d6469e0b0ea7", size = 118186, upload-time = "2026-10-31T17:22:38.953Z" },
 ]
 
 [package.optional-dependencies]
@@ -57,15 +57,15 @@ wheels = [
 
 [[package]]
 name = "beautifulsoup4"
-version = "4.13.4"
+version = "4.15.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "soupsieve" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d8/e4/0c4c39e18fd76d6a628d4dd8da40543d136ce2d1752bd6eeeab0791f4d6b/beautifulsoup4-4.13.4.tar.gz", hash = "sha256:dbb3c4e1ceae6aefebdaf2423247260cd062430a410e38c66f2baa50a8437195", size = 621067, upload-time = "2025-04-15T17:05:13.836Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/43/65/318323f98dbee45d42dff61d8f047181bc6f2268a9068cfad035a46be5af/beautifulsoup4-4.15.0.tar.gz", hash = "sha256:288e3ca7d54b06f2ac191970bc275c1939cb46d450b255bf6718b04aa37ab4f7", size = 632571, upload-time = "2026-06-07T16:44:20.453Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/50/cd/30110dc0ffcf3b131156077b90e9f60ed75711223f306da4db08eff8403b/beautifulsoup4-4.13.4-py3-none-any.whl", hash = "sha256:9bbbb14bfde9d79f38b8cd5f8c7c85f4b8f2523190ebed90e950a8dea4cb1c4b", size = 187285, upload-time = "2025-04-15T17:05:12.221Z" },
+    { url = "https://files.pythonhosted.org/packages/88/c6/92fcd42f1ba33e1184263f25bfabf3d27c383410470f169e4b8163bf9c17/beautifulsoup4-4.15.0-py3-none-any.whl", hash = "sha256:d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9", size = 109924, upload-time = "2026-06-07T16:44:21.566Z" },
 ]
 
 [[package]]
@@ -1460,7 +1460,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "amazon-orders", extras = ["browser"], specifier = ">=4.5.0" },
+    { name = "amazon-orders", extras = ["browser"], specifier = ">=5.2.1" },
     { name = "cache-decorator", specifier = ">=2.2.0" },
     { name = "furl", specifier = ">=2.1.4" },
     { name = "loguru", specifier = ">=0.7.3" },
