@@ -116,6 +116,18 @@ When enabled, the program will:
 - Fall back to standard truncation if AI summarization fails or is unavailable
 - Will not use markdown formatting if enabled since this only increases memo length
 
+## Troubleshooting
+
+### Amazon Login Challenges (CAPTCHA / Bot Detection)
+
+Amazon occasionally blocks automated logins with a CAPTCHA or bot detection challenge (PROOF_OF_WORK/ACIC). If the program fails to authenticate, run with `--manual-login`:
+
+```bash
+yna --manual-login
+```
+
+This opens a visible browser window so you can complete the challenge manually. Once you solve it, the program continues automatically. Subsequent runs will reuse the saved session cookies and should not require `--manual-login` again unless the session expires.
+
 ## Limitations
 This script probably won't be able to handle weird edge cases. The amazon-orders library is only able to handle amazon.com and will not pull data from other countries' amazon sites. Any transactions in the amazon transaction history that don't relate to an amazon.com order will be ignored. As with any tool that relies on web scraping, things can change at any time and it is up to the maintainers of the amazon-orders library to fix things.
 

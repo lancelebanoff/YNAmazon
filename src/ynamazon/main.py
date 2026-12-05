@@ -1,7 +1,6 @@
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 from loguru import logger
-from pydantic import BaseModel, Field
 from rich.console import Console
 from rich.prompt import Confirm
 
@@ -12,13 +11,16 @@ from ynamazon.amazon_transactions import (
     locate_amazon_transaction_by_amount,
 )
 from ynamazon.exceptions import YnabSetupError
+from ynamazon.gift_card import maybe_create_gift_card_transaction, setup_gift_card_state
 from ynamazon.settings import settings
 from ynamazon.ynab_memo import process_memo
 from ynamazon.ynab_transactions import default_configuration as ynab_configuration
 from ynamazon.ynab_transactions import (
+    TempYnabTransactions,
+    build_transaction_memo,
+    create_ynab_transaction,
+    get_processed_payee,
     get_ynab_transactions,
-    markdown_formatted_link,
-    markdown_formatted_title,
     update_ynab_transaction,
 )
 
@@ -29,21 +31,6 @@ except ImportError:
 
 if TYPE_CHECKING:
     from ynab.configuration import Configuration
-
-
-class MultiLineText(BaseModel):
-    """A class to handle multi-line text."""
-
-    lines: list[str] = Field(default_factory=list)
-
-    @override
-    def __str__(self) -> str:
-        """Returns the string representation of the object."""
-        return "\n".join(self.lines)
-
-    def append(self, line: str) -> None:
-        """Appends a line to the text."""
-        self.lines.append(line)
 
 
 # TODO: reduce complexity of this function
@@ -60,23 +47,30 @@ def process_transactions(  # noqa: C901
 
     console = Console()
 
+    ynab_trans: TempYnabTransactions | None = None
     try:
         ynab_trans, amazon_with_memo_payee = get_ynab_transactions(
             configuration=ynab_config, budget_id=budget_id
         )
-    except YnabSetupError:
-        console.print("[bold red]No matching Transactions found in YNAB. Exiting.[/]")
-        return
+    except YnabSetupError as e:
+        console.print(f"[yellow]**** YNAB setup issue: {e}. Skipping YNAB matching.[/]")
+        amazon_with_memo_payee = get_processed_payee(
+            configuration=ynab_config, budget_id=budget_id
+        )
 
     console.print("[cyan]Starting search for Amazon transactions...[/]")
-    amazon_trans = AmazonTransactionRetriever(
+    amazon_trans_all = AmazonTransactionRetriever(
         amazon_config=amazon_config, force_refresh_amazon=force_refresh_amazon
     ).get_amazon_transactions()
+    amazon_trans = list(amazon_trans_all)
 
     console.print(f"[green]{len(amazon_trans)} Amazon transactions retrieved successfully.[/]")
 
-    console.print("[cyan]Starting to look for matching transactions...[/]")
-    for ynab_tran in ynab_trans:
+    gc_state = setup_gift_card_state(console, ynab_config, budget_id)
+
+    if ynab_trans is not None and amazon_with_memo_payee is not None:
+        console.print("[cyan]Starting to look for matching transactions...[/]")
+    for ynab_tran in (ynab_trans or []):
         console.print(
             f"[cyan]Looking for an Amazon Transaction that matches this YNAB transaction:[/] {ynab_tran.var_date} ${ynab_tran.amount / -1000:.2f}"
         )
@@ -96,25 +90,7 @@ def process_transactions(  # noqa: C901
             f"[green]Matching Amazon Transaction:[/] {amazon_tran.completed_date} ${amazon_tran.transaction_total:.2f}"
         )
 
-        memo = MultiLineText()
-        is_refund = amazon_tran.transaction_total < 0
-        if is_refund:
-            memo.append("-Refund-")
-        if abs(amazon_tran.transaction_total) != abs(amazon_tran.order_total):
-            memo.append(
-                f"-This transaction doesn't represent the entire order. The order total is ${amazon_tran.order_total:.2f}-"
-            )
-        if len(amazon_tran.items) > 1:
-            memo.append("**Items**")
-            for i, item in enumerate(amazon_tran.items, start=1):
-                memo.append(f"{i}. {markdown_formatted_title(item.title, item.link)}")
-        elif len(amazon_tran.items) == 1:
-            item = amazon_tran.items[0]
-            memo.append(markdown_formatted_title(item.title, item.link))
-
-        memo.append(
-            markdown_formatted_link(f"\nOrder #{amazon_tran.order_number}", amazon_tran.order_link)
-        )
+        memo = build_transaction_memo(amazon_tran)
 
         console.print("[bold u green]Memo:[/]")
         console.print(str(memo))
@@ -154,6 +130,24 @@ def process_transactions(  # noqa: C901
             payee_id=amazon_with_memo_payee.id,
         )
         console.print("[bold green]YNAB transaction updated.[/]\n\n")
+
+    if gc_state is not None and amazon_with_memo_payee is not None:
+        console.print("[cyan]Scanning Amazon transactions for gift card payments...[/]")
+        for i, amazon_tran in enumerate(amazon_trans_all):
+            maybe_create_gift_card_transaction(
+                amazon_tran=amazon_tran,
+                gc_state=gc_state,
+                create_transaction=lambda amount, var_date, order_number, memo, _pid=amazon_with_memo_payee.id: create_ynab_transaction(
+                    account_id=gc_state.account_id,
+                    amount_decimal=amount,
+                    var_date=var_date,
+                    payee_id=_pid,
+                    memo=memo,
+                    configuration=ynab_config,
+                    budget_id=budget_id,
+                ),
+                console=console,
+            )
 
 
 if __name__ == "__main__":

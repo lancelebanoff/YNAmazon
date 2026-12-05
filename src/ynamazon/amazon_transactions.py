@@ -3,13 +3,13 @@ import os
 import tempfile
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Union  # ,  Self  # not available python <3.11
+from typing import Annotated, Any, Callable, Union  # ,  Self  # not available python <3.11
 
 from amazonorders.conf import AmazonOrdersConfig
 from amazonorders.entity.order import Order
 from amazonorders.entity.transaction import Transaction
 from amazonorders.orders import AmazonOrders
-from amazonorders.session import AmazonSession
+from amazonorders.session import AmazonOrdersAuthRedirectError, AmazonSession
 from amazonorders.transactions import AmazonTransactions
 from cache_decorator import Cache
 from loguru import logger
@@ -39,6 +39,7 @@ class AmazonTransactionWithOrderInfo(BaseModel):
     order_number: str
     order_link: AnyUrl
     items: list[AmazonItemType]
+    payment_method: str | None = None
 
     @field_validator("transaction_total", mode="after")
     @classmethod
@@ -60,6 +61,7 @@ class AmazonTransactionWithOrderInfo(BaseModel):
             order_number=order.order_number,  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType, reportAttributeAccessIssue]
             order_link=order.order_details_link,  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType, reportAttributeAccessIssue]
             items=order.items,  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType, reportAttributeAccessIssue]
+            payment_method=transaction.payment_method,  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType, reportAttributeAccessIssue]
         )
 
 
@@ -165,40 +167,42 @@ class AmazonTransactionRetriever:
 
         return amazon_transaction_with_order_details
 
+    def _with_auth_retry(self, fn: "Callable") -> "Any":
+        """Call fn(), re-authenticating once if Amazon redirects to login."""
+        try:
+            return fn()
+        except AmazonOrdersAuthRedirectError:
+            logger.warning("Amazon session expired, re-authenticating...")
+            session = self._memo.pop("session", None)
+            if session is not None:
+                session.login()  # re-login on the existing session as the library recommends
+                self._memo["session"] = session
+            return fn()
+
     def _amazon_orders(self) -> list[Order]:
-        """Returns a list of Amazon orders.
-
-        Args:
-            years (Sequence[int] | None): A sequence of years to fetch orders for. `None` for the current year.
-
-        Returns:
-            list[Order]: A list of Amazon orders.
-        """
         if "amazon_orders" in self._memo:
             return self._memo["amazon_orders"]
 
-        amazon_orders = AmazonOrders(self._session())
+        def fetch() -> list[Order]:
+            orders: list[Order] = []
+            for year in self.order_years:
+                orders.extend(AmazonOrders(self._session()).get_orders(year=year))
+            return orders
 
-        all_orders: list[Order] = []
-        for year in self.order_years:
-            all_orders.extend(amazon_orders.get_orders(year=year))
+        all_orders = self._with_auth_retry(fetch)
         all_orders.sort(key=lambda order: order.order_placed_date)
-
         self._memo["amazon_orders"] = all_orders
-
         return self._memo["amazon_orders"]
 
     def _amazon_transactions(self) -> list[Transaction]:
-        """Fetches and sorts Amazon transactions."""
         if "amazon_transactions" in self._memo:
             return self._memo["amazon_transactions"]
 
-        self._memo["amazon_transactions"] = AmazonTransactions(
-            amazon_session=self._session()
-        ).get_transactions(days=self.transaction_days)
-
-        self._memo["amazon_transactions"].sort(key=lambda trans: trans.completed_date)
-
+        transactions = self._with_auth_retry(
+            lambda: AmazonTransactions(self._session()).get_transactions(days=self.transaction_days)
+        )
+        transactions.sort(key=lambda t: t.completed_date)
+        self._memo["amazon_transactions"] = transactions
         return self._memo["amazon_transactions"]
 
     def _session(self) -> AmazonSession:
@@ -208,9 +212,11 @@ class AmazonTransactionRetriever:
         amazon_session = self.amazon_config.amazon_session()
         amazon_session.login()
 
-        if amazon_session.is_authenticated:
-            self._memo["session"] = amazon_session
-            return self._memo["session"]
+        if not amazon_session.is_authenticated:
+            raise RuntimeError("Amazon login failed: session is not authenticated after login.")
+
+        self._memo["session"] = amazon_session
+        return amazon_session
 
     @classmethod
     def _normalized_years(cls, years: list[str] | None = None) -> list[str]:

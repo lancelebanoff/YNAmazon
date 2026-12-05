@@ -46,6 +46,7 @@ class Settings(BaseSettings):
 
     ynab_payee_name_to_be_processed: str = "Amazon - Needs Memo"
     ynab_payee_name_processing_completed: str = "Amazon"
+    ynab_gift_card_account_name: str = "Amazon Gift Card"
     ynab_use_markdown: bool = False
     use_ai_summarization: bool = False
     suppress_partial_order_warning: bool = False

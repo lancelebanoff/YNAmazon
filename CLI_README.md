@@ -8,6 +8,8 @@ $ yna [OPTIONS] COMMAND [ARGS]...
 
 **Options**:
 
+* `--force-refresh-amazon`: Force refresh of Amazon transactions (don't use the cached data)
+* `--manual-login`: Open a visible browser window to manually complete Amazon's login challenge (e.g. CAPTCHA or bot detection)
 * `--install-completion`: Install completion for the current shell.
 * `--show-completion`: Show completion for the current shell, to copy it or customize the installation.
 * `--help`: Show this message and exit.

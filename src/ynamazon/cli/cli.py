@@ -5,7 +5,6 @@ from rich import print as rprint
 from rich.console import Console
 from rich.table import Table
 from typer import Argument, Context, Option, Typer
-from typer import run as typer_run
 from ynab.configuration import Configuration
 
 from ynamazon.amazon_transactions import AmazonConfig, AmazonTransactionRetriever
@@ -180,17 +179,16 @@ def ynamazon(
 
     [yellow i]All required arguments will use defaults in .env file if not provided.[/]
     """
-    # Store the flag in the Typer context for use in commands
-    ctx.obj = {"force_refresh_amazon": force_refresh_amazon}
-
+    obj = ctx.obj or {}
     process_transactions(
         amazon_config=AmazonConfig(
             username=amazon_user,
             password=amazon_password,
-            force_refresh_amazon=ctx.obj["force_refresh_amazon"],
+            debug=obj.get("debug", False),
         ),  # type: ignore[arg-type]
         ynab_config=Configuration(access_token=ynab_api_key),
         budget_id=ynab_budget_id,
+        force_refresh_amazon=obj.get("force_refresh_amazon", force_refresh_amazon),
     )
 
 
@@ -205,15 +203,27 @@ def yna_callback(
             is_flag=True,
         ),
     ] = False,
+    manual_login: Annotated[
+        bool,
+        Option(
+            "--manual-login",
+            help="Open a visible browser window to manually complete Amazon's login challenge (e.g. CAPTCHA or bot detection)",
+            is_flag=True,
+        ),
+    ] = False,
 ) -> None:
     """
     [bold cyan]Run 'yna' to match and update transactions using the arguements in .env. [/]
 
     [yellow i]Use 'yna ynamazon [ARGS]' to use command-line arguements to override .env. [/]
     """
-    # Store the flag in the Typer context for use in commands
-    ctx.obj = {"force_refresh_amazon": force_refresh_amazon}
+    ctx.obj = {"force_refresh_amazon": force_refresh_amazon, "debug": manual_login}
 
     rprint("[bold cyan]Starting YNAmazon processing...[/]")
     if ctx.invoked_subcommand is None:
-        typer_run(function=ynamazon)
+        process_transactions(
+            amazon_config=AmazonConfig(
+                debug=debug,
+            ),
+            force_refresh_amazon=force_refresh_amazon,
+        )

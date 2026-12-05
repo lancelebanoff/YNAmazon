@@ -1,23 +1,30 @@
 from collections.abc import Iterable
+from datetime import date
 from decimal import Decimal
-from typing import Any, TypeVar, Union
+from typing import TYPE_CHECKING, Any, TypeVar, Union
 
 from loguru import logger
 from pydantic import AnyUrl
 from rich import print as rprint
 from rich.table import Table
+from ynab.api.accounts_api import AccountsApi
 from ynab.api.payees_api import PayeesApi
 from ynab.api.transactions_api import TransactionsApi
 from ynab.api_client import ApiClient
 from ynab.configuration import Configuration
 from ynab.models.existing_transaction import ExistingTransaction
 from ynab.models.hybrid_transaction import HybridTransaction
+from ynab.models.new_transaction import NewTransaction
 from ynab.models.payee import Payee
+from ynab.models.post_transactions_wrapper import PostTransactionsWrapper
 from ynab.models.put_transaction_wrapper import PutTransactionWrapper
 
 from ynamazon.base import ListRootModel
 from ynamazon.exceptions import YnabSetupError
 from ynamazon.settings import settings
+
+if TYPE_CHECKING:
+    from ynamazon.amazon_transactions import AmazonTransactionWithOrderInfo
 
 default_configuration = Configuration(access_token=settings.ynab_api_key.get_secret_value())
 my_budget_id = settings.ynab_budget_id
@@ -126,6 +133,17 @@ def get_transactions_by_payee(
         )
 
     return translate_hybrid_to_temp(response.data.transactions)
+
+
+def get_processed_payee(
+    configuration: Union[Configuration, None] = None,
+    budget_id: Union[str, None] = None,
+) -> Union["Payee", None]:
+    """Returns the 'processing completed' payee, or None if not found."""
+    configuration = configuration or default_configuration
+    budget_id = budget_id or my_budget_id.get_secret_value()
+    payees = Payees.get_by_budget(configuration=configuration, budget_id=budget_id)
+    return payees.get_named_payee(settings.ynab_payee_name_processing_completed)
 
 
 def get_ynab_transactions(
@@ -301,9 +319,78 @@ def markdown_formatted_link(title: str, url: Union[str, AnyUrl]) -> str:
     return url
 
 
-if __name__ == "__main__":
-    ynab_transactions, _ = get_ynab_transactions()
-    if not ynab_transactions:
-        rprint("[bold red]No transactions found.[/]")
-        exit(1)
-    print_ynab_transactions(transactions=ynab_transactions)
+def build_transaction_memo(amazon_tran: "AmazonTransactionWithOrderInfo") -> str:
+    """Build a YNAB memo string from an Amazon transaction."""
+    lines: list[str] = []
+    if amazon_tran.transaction_total < 0:
+        lines.append("-Refund-")
+    if len(amazon_tran.items) > 1:
+        lines.append("**Items**")
+        for i, item in enumerate(amazon_tran.items, start=1):
+            lines.append(f"{i}. {markdown_formatted_title(item.title, item.link)}")
+    elif len(amazon_tran.items) == 1:
+        item = amazon_tran.items[0]
+        lines.append(markdown_formatted_title(item.title, item.link))
+    lines.append(markdown_formatted_link(f"\nOrder #{amazon_tran.order_number}", amazon_tran.order_link))
+    return "\n".join(lines)
+
+
+def get_account_by_name(
+    name: str,
+    configuration: Union[Configuration, None] = None,
+    budget_id: Union[str, None] = None,
+) -> Union["Any", None]:
+    """Returns a YNAB account by name, or None if not found."""
+    configuration = configuration or default_configuration
+    budget_id = budget_id or my_budget_id.get_secret_value()
+    with ApiClient(configuration=configuration) as api_client:
+        response = AccountsApi(api_client).get_accounts(budget_id=budget_id)
+    for account in response.data.accounts:
+        if account.name == name:
+            return account
+    return None
+
+
+def get_transactions_by_account(
+    account_id: str,
+    configuration: Union[Configuration, None] = None,
+    budget_id: Union[str, None] = None,
+) -> list:
+    """Returns all transactions for a given account ID."""
+    configuration = configuration or default_configuration
+    budget_id = budget_id or my_budget_id.get_secret_value()
+    with ApiClient(configuration=configuration) as api_client:
+        response = TransactionsApi(api_client).get_transactions_by_account(
+            budget_id=budget_id,
+            account_id=account_id,
+        )
+    return [t for t in response.data.transactions]
+
+
+def create_ynab_transaction(
+    account_id: str,
+    amount_decimal: Decimal,
+    var_date: date,
+    payee_id: str,
+    memo: str,
+    configuration: Union[Configuration, None] = None,
+    budget_id: Union[str, None] = None,
+) -> None:
+    """Creates a new YNAB transaction in the given account."""
+    configuration = configuration or default_configuration
+    budget_id = budget_id or my_budget_id.get_secret_value()
+    amount_milliunits = int(amount_decimal * -1000)  # YNAB uses milliunits, negative for outflow
+    transaction = NewTransaction(
+        account_id=account_id,
+        date=var_date,
+        amount=amount_milliunits,
+        payee_id=payee_id,
+        memo=memo[:500],
+        approved=False,
+    )
+    with ApiClient(configuration=configuration) as api_client:
+        TransactionsApi(api_client).create_transaction(
+            budget_id=budget_id,
+            data=PostTransactionsWrapper(transaction=transaction),
+        )
+
